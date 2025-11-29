@@ -1,0 +1,80 @@
+{
+  "name": "Advanced Network Defense",
+  "description": "Complex multi-layered network defense scenario with various attack vectors",
+  "topology": {
+    "nodes": [
+      {
+        "id": "fw1",
+        "label": "Perimeter Firewall\n10.0.1.1",
+        "x": 0,
+        "y": 0,
+        "color": "#f59e0b",
+        "shape": "box",
+        "deviceType": "firewall"
+      },
+      {
+        "id": "router1",
+        "label": "Core Router\n10.0.1.10",
+        "x": 200,
+        "y": 0,
+        "color": "#3b82f6",
+        "shape": "box",
+        "deviceType": "router"
+      },
+      {
+        "id": "switch1",
+        "label": "Distribution Switch\n10.0.2.1",
+        "x": 400,
+        "y": 100,
+        "color": "#10b981",
+        "shape": "box",
+        "deviceType": "switch"
+      },
+      {
+        "id": "web1",
+        "label": "Web Server\n10.0.2.100",
+        "x": 300,
+        "y": 200,
+        "color": "#8b5cf6",
+        "shape": "box",
+        "deviceType": "server"
+      },
+      {
+        "id": "db1",
+        "label": "Database Server\n10.0.2.101",
+        "x": 500,
+        "y": 200,
+        "color": "#8b5cf6",
+        "shape": "box",
+        "deviceType": "server"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "from": "fw1",
+        "to": "router1",
+        "label": "1Gbps"
+      },
+      {
+        "id": "e2",
+        "from": "router1",
+        "to": "switch1",
+        "label": "10Gbps"
+      },
+      {
+        "id": "e3",
+        "from": "switch1",
+        "to": "web1",
+        "label": "1Gbps"
+      },
+      {
+        "id": "e4",
+        "from": "switch1",
+        "to": "db1",
+        "label": "1Gbps"
+      }
+    ]
+  },
+  "version": "1.0"
+}

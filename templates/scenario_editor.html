@@ -1,0 +1,542 @@
+{% extends "base.html" %}
+
+{% block title %}Edit: {{ scenario.name }} - CEW Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>{{ scenario.name }}</h1>
+        <p class="subtitle">Topology Editor</p>
+    </div>
+    <div class="header-actions">
+        <a href="/scenarios/{{ scenario.id }}/run" class="btn btn-success">▶ Run Scenario</a>
+        <a href="/scenarios" class="btn">← Back to Scenarios</a>
+    </div>
+</div>
+
+<div class="editor-layout">
+    <!-- Left Panel: Node Palette -->
+    <div class="editor-sidebar">
+        <h3>Add Nodes</h3>
+        <p class="hint">Click to add to canvas</p>
+        
+        <div class="node-palette">
+            <div class="palette-item" data-type="attacker" onclick="addNode('attacker')">
+                <span class="node-icon attacker">💀</span>
+                <span>Attacker</span>
+            </div>
+            <div class="palette-item" data-type="server" onclick="addNode('server')">
+                <span class="node-icon server">🖥️</span>
+                <span>Server</span>
+            </div>
+            <div class="palette-item" data-type="workstation" onclick="addNode('workstation')">
+                <span class="node-icon workstation">💻</span>
+                <span>Workstation</span>
+            </div>
+            <div class="palette-item" data-type="router" onclick="addNode('router')">
+                <span class="node-icon router">🔀</span>
+                <span>Router</span>
+            </div>
+            <div class="palette-item" data-type="firewall" onclick="addNode('firewall')">
+                <span class="node-icon firewall">🛡️</span>
+                <span>Firewall</span>
+            </div>
+            <div class="palette-item" data-type="database" onclick="addNode('database')">
+                <span class="node-icon database">🗄️</span>
+                <span>Database</span>
+            </div>
+        </div>
+        
+        <h3>Instructions</h3>
+        <ul class="instructions">
+            <li>Click a node type above to add it</li>
+            <li>Drag nodes to reposition</li>
+            <li>Click a node to edit properties</li>
+            <li>Shift+Click two nodes to connect them</li>
+            <li>Select and press Delete to remove</li>
+        </ul>
+        
+        <div class="sidebar-actions">
+            <button class="btn btn-primary btn-block" onclick="saveTopology()">💾 Save Topology</button>
+            <button class="btn btn-block" onclick="resetTopology()">🔄 Reset</button>
+        </div>
+        
+        <div id="save-status"></div>
+    </div>
+    
+    <!-- Main Canvas -->
+    <div class="editor-main">
+        <div id="topology-canvas"></div>
+    </div>
+    
+    <!-- Right Panel: Node Properties -->
+    <div class="editor-properties" id="properties-panel">
+        <h3>Node Properties</h3>
+        <div id="no-selection" class="empty-state">
+            <p>Select a node to edit its properties</p>
+        </div>
+        <div id="node-properties" style="display: none;">
+            <div class="form-group">
+                <label for="node-label">Label</label>
+                <input type="text" id="node-label" onchange="updateNodeProperty('label', this.value)">
+            </div>
+            <div class="form-group">
+                <label for="node-ip">IP Address</label>
+                <input type="text" id="node-ip" placeholder="192.168.1.x" onchange="updateNodeProperty('ip', this.value)">
+            </div>
+            <div class="form-group">
+                <label for="node-type">Type</label>
+                <select id="node-type" onchange="updateNodeProperty('type', this.value)">
+                    <option value="attacker">Attacker</option>
+                    <option value="server">Server</option>
+                    <option value="workstation">Workstation</option>
+                    <option value="router">Router</option>
+                    <option value="firewall">Firewall</option>
+                    <option value="database">Database</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Services (comma-separated)</label>
+                <input type="text" id="node-services" placeholder="ssh, http, mysql" onchange="updateNodeServices(this.value)">
+            </div>
+            <div class="form-group">
+                <button class="btn btn-danger btn-sm" onclick="deleteSelectedNode()">🗑️ Delete Node</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- vis.js Network Library -->
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+
+<script>
+// Initialize data
+let nodes = new vis.DataSet();
+let edges = new vis.DataSet();
+let network = null;
+let selectedNode = null;
+let nodeCounter = 0;
+
+// Node type configurations
+const nodeTypes = {
+    attacker: { color: '#ef4444', shape: 'box', icon: '💀' },
+    server: { color: '#22c55e', shape: 'box', icon: '🖥️' },
+    workstation: { color: '#3b82f6', shape: 'box', icon: '💻' },
+    router: { color: '#f59e0b', shape: 'diamond', icon: '🔀' },
+    firewall: { color: '#8b5cf6', shape: 'box', icon: '🛡️' },
+    database: { color: '#06b6d4', shape: 'database', icon: '🗄️' }
+};
+
+// Load existing topology
+const initialTopology = {{ topology_json | safe }};
+
+function initializeNetwork() {
+    const container = document.getElementById('topology-canvas');
+    
+    // Load existing nodes
+    if (initialTopology.nodes) {
+        initialTopology.nodes.forEach(node => {
+            const typeConfig = nodeTypes[node.type] || nodeTypes.server;
+            nodes.add({
+                id: node.id,
+                label: node.label || node.id,
+                x: node.x || Math.random() * 500,
+                y: node.y || Math.random() * 400,
+                color: typeConfig.color,
+                shape: typeConfig.shape,
+                font: { color: '#fff', size: 14 },
+                // Store custom data
+                type: node.type,
+                ip: node.ip || '',
+                services: node.services || []
+            });
+            nodeCounter++;
+        });
+    }
+    
+    // Load existing edges
+    if (initialTopology.connections) {
+        initialTopology.connections.forEach((conn, idx) => {
+            edges.add({
+                id: 'edge_' + idx,
+                from: conn.from,
+                to: conn.to,
+                color: { color: '#666' },
+                width: 2
+            });
+        });
+    }
+    
+    const data = { nodes: nodes, edges: edges };
+    
+    const options = {
+        nodes: {
+            borderWidth: 2,
+            shadow: true,
+            font: { color: '#ffffff', size: 14, face: 'Arial' }
+        },
+        edges: {
+            width: 2,
+            shadow: true,
+            smooth: { type: 'continuous' }
+        },
+        physics: {
+            enabled: false  // Disable physics for manual positioning
+        },
+        interaction: {
+            hover: true,
+            selectConnectedEdges: true,
+            multiselect: true
+        },
+        manipulation: {
+            enabled: false  // We handle this manually
+        }
+    };
+    
+    network = new vis.Network(container, data, options);
+    
+    // Event handlers
+    network.on('click', function(params) {
+        if (params.nodes.length > 0) {
+            selectNode(params.nodes[0]);
+        } else {
+            deselectNode();
+        }
+    });
+    
+    network.on('doubleClick', function(params) {
+        if (params.nodes.length === 0) {
+            // Double click on empty space - could add node here
+        }
+    });
+    
+    // Shift+click to connect nodes
+    let shiftClickNode = null;
+    network.on('click', function(params) {
+        if (params.event.srcEvent.shiftKey && params.nodes.length > 0) {
+            if (shiftClickNode === null) {
+                shiftClickNode = params.nodes[0];
+                showStatus('Click another node to connect', 'info');
+            } else {
+                if (shiftClickNode !== params.nodes[0]) {
+                    // Create edge
+                    edges.add({
+                        id: 'edge_' + Date.now(),
+                        from: shiftClickNode,
+                        to: params.nodes[0],
+                        color: { color: '#666' },
+                        width: 2
+                    });
+                    showStatus('Connection created', 'success');
+                }
+                shiftClickNode = null;
+            }
+        }
+    });
+    
+    // Delete key to remove selected
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Delete' && selectedNode) {
+            deleteSelectedNode();
+        }
+    });
+    
+    // Save positions on drag end
+    network.on('dragEnd', function(params) {
+        if (params.nodes.length > 0) {
+            const positions = network.getPositions(params.nodes);
+            params.nodes.forEach(nodeId => {
+                nodes.update({
+                    id: nodeId,
+                    x: positions[nodeId].x,
+                    y: positions[nodeId].y
+                });
+            });
+        }
+    });
+}
+
+function addNode(type) {
+    const typeConfig = nodeTypes[type] || nodeTypes.server;
+    nodeCounter++;
+    
+    const nodeId = type + '_' + nodeCounter;
+    const defaultIPs = {
+        attacker: '10.0.0.' + (100 + nodeCounter),
+        router: '192.168.1.1',
+        server: '192.168.1.' + (10 + nodeCounter),
+        workstation: '192.168.1.' + (100 + nodeCounter),
+        firewall: '192.168.1.254',
+        database: '192.168.2.' + (10 + nodeCounter)
+    };
+    
+    const defaultServices = {
+        attacker: [],
+        server: ['ssh', 'http'],
+        workstation: ['smb', 'rdp'],
+        router: ['ssh'],
+        firewall: ['ssh', 'https'],
+        database: ['ssh', 'mysql']
+    };
+    
+    nodes.add({
+        id: nodeId,
+        label: type.charAt(0).toUpperCase() + type.slice(1) + ' ' + nodeCounter,
+        x: 250 + Math.random() * 100 - 50,
+        y: 200 + Math.random() * 100 - 50,
+        color: typeConfig.color,
+        shape: typeConfig.shape,
+        font: { color: '#fff', size: 14 },
+        type: type,
+        ip: defaultIPs[type] || '192.168.1.' + nodeCounter,
+        services: defaultServices[type] || []
+    });
+    
+    showStatus('Added ' + type + ' node', 'success');
+}
+
+function selectNode(nodeId) {
+    selectedNode = nodeId;
+    const node = nodes.get(nodeId);
+    
+    document.getElementById('no-selection').style.display = 'none';
+    document.getElementById('node-properties').style.display = 'block';
+    
+    document.getElementById('node-label').value = node.label || '';
+    document.getElementById('node-ip').value = node.ip || '';
+    document.getElementById('node-type').value = node.type || 'server';
+    document.getElementById('node-services').value = (node.services || []).join(', ');
+}
+
+function deselectNode() {
+    selectedNode = null;
+    document.getElementById('no-selection').style.display = 'block';
+    document.getElementById('node-properties').style.display = 'none';
+}
+
+function updateNodeProperty(property, value) {
+    if (selectedNode) {
+        const update = { id: selectedNode };
+        update[property] = value;
+        
+        // Update color if type changes
+        if (property === 'type') {
+            const typeConfig = nodeTypes[value] || nodeTypes.server;
+            update.color = typeConfig.color;
+            update.shape = typeConfig.shape;
+        }
+        
+        nodes.update(update);
+    }
+}
+
+function updateNodeServices(value) {
+    if (selectedNode) {
+        const services = value.split(',').map(s => s.trim()).filter(s => s);
+        nodes.update({ id: selectedNode, services: services });
+    }
+}
+
+function deleteSelectedNode() {
+    if (selectedNode) {
+        // Remove connected edges first
+        const connectedEdges = network.getConnectedEdges(selectedNode);
+        edges.remove(connectedEdges);
+        
+        // Remove node
+        nodes.remove(selectedNode);
+        deselectNode();
+        showStatus('Node deleted', 'info');
+    }
+}
+
+function saveTopology() {
+    // Gather current state
+    const positions = network.getPositions();
+    const topology = {
+        nodes: [],
+        connections: []
+    };
+    
+    nodes.forEach(node => {
+        const pos = positions[node.id] || { x: node.x, y: node.y };
+        topology.nodes.push({
+            id: node.id,
+            label: node.label,
+            type: node.type || 'server',
+            ip: node.ip || '',
+            services: node.services || [],
+            x: Math.round(pos.x),
+            y: Math.round(pos.y)
+        });
+    });
+    
+    edges.forEach(edge => {
+        topology.connections.push({
+            from: edge.from,
+            to: edge.to
+        });
+    });
+    
+    // Send to server
+    const formData = new FormData();
+    formData.append('topology', JSON.stringify(topology));
+    
+    fetch('/scenarios/{{ scenario.id }}/topology', {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.text())
+    .then(html => {
+        document.getElementById('save-status').innerHTML = html;
+        setTimeout(() => {
+            document.getElementById('save-status').innerHTML = '';
+        }, 3000);
+    })
+    .catch(error => {
+        showStatus('Error saving: ' + error, 'error');
+    });
+}
+
+function resetTopology() {
+    if (confirm('Reset topology to last saved state?')) {
+        location.reload();
+    }
+}
+
+function showStatus(message, type) {
+    const status = document.getElementById('save-status');
+    status.innerHTML = `<div class="alert ${type}">${message}</div>`;
+    setTimeout(() => {
+        status.innerHTML = '';
+    }, 3000);
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', initializeNetwork);
+</script>
+
+<style>
+.editor-layout {
+    display: grid;
+    grid-template-columns: 220px 1fr 280px;
+    gap: 1rem;
+    height: calc(100vh - 200px);
+    min-height: 500px;
+}
+
+.editor-sidebar, .editor-properties {
+    background: white;
+    border-radius: var(--radius);
+    padding: 1rem;
+    box-shadow: var(--shadow);
+    overflow-y: auto;
+}
+
+.editor-main {
+    background: white;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+}
+
+#topology-canvas {
+    width: 100%;
+    height: 100%;
+    background: #1a1a2e;
+}
+
+.node-palette {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.palette-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    background: var(--gray-50);
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: all 0.2s;
+    border: 2px solid transparent;
+}
+
+.palette-item:hover {
+    background: var(--gray-100);
+    border-color: var(--primary);
+}
+
+.node-icon {
+    font-size: 1.25rem;
+    width: 32px;
+    text-align: center;
+}
+
+.instructions {
+    font-size: 0.8rem;
+    color: var(--gray-600);
+    padding-left: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.instructions li {
+    margin-bottom: 0.5rem;
+}
+
+.sidebar-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.hint {
+    font-size: 0.75rem;
+    color: var(--gray-500);
+    margin-bottom: 0.75rem;
+}
+
+.subtitle {
+    color: var(--gray-600);
+    margin-top: 0.25rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.editor-properties h3 {
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+#node-properties .form-group {
+    margin-bottom: 1rem;
+}
+
+.alert.info {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+@media (max-width: 1024px) {
+    .editor-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 400px auto;
+    }
+    
+    .editor-sidebar, .editor-properties {
+        order: 1;
+    }
+    
+    .editor-main {
+        order: 0;
+    }
+}
+</style>
+{% endblock %}

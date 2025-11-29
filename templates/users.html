@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Users - CEW Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>User Management</h1>
+    <button class="btn btn-primary" onclick="document.getElementById('create-user-modal').classList.add('active')">
+        + New User
+    </button>
+</div>
+
+<!-- User List -->
+<div id="user-list">
+    {% include "components/user_list.html" %}
+</div>
+
+<!-- Create User Modal -->
+<div id="create-user-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Create New User</h2>
+            <button class="modal-close" onclick="document.getElementById('create-user-modal').classList.remove('active')">&times;</button>
+        </div>
+        <form hx-post="/users/create" hx-target="#user-list" hx-swap="innerHTML"
+              hx-on::after-request="document.getElementById('create-user-modal').classList.remove('active'); this.reset()">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" name="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="email">Email</label>
+                    <input type="email" id="email" name="email" required>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="full_name">Full Name</label>
+                <input type="text" id="full_name" name="full_name" required>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                <div class="form-group">
+                    <label for="role">Role</label>
+                    <select id="role" name="role">
+                        <option value="trainee">Trainee</option>
+                        <option value="instructor">Instructor</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn" onclick="document.getElementById('create-user-modal').classList.remove('active')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Create User</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

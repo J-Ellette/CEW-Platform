@@ -1,0 +1,89 @@
+{
+  "Users": {
+    "trainee": {
+      "Username": "trainee",
+      "LastLogin": null,
+      "Role": "Trainee",
+      "IsActive": true,
+      "CreatedAt": "11/29/2025 10:51:11 AM",
+      "Password": "trainee123",
+      "FullName": "Training Participant",
+      "Email": "trainee@cew.local"
+    },
+    "instructor": {
+      "Username": "instructor",
+      "LastLogin": null,
+      "Role": "Instructor",
+      "IsActive": true,
+      "CreatedAt": "11/29/2025 10:51:11 AM",
+      "Password": "instructor123",
+      "FullName": "Training Instructor",
+      "Email": "instructor@cew.local"
+    },
+    "admin": {
+      "Username": "admin",
+      "LastLogin": "11/29/2025 10:51:22 AM",
+      "Role": "Admin",
+      "IsActive": true,
+      "CreatedAt": "11/29/2025 10:51:11 AM",
+      "Password": "admin123",
+      "FullName": "System Administrator",
+      "Email": "admin@cew.local"
+    }
+  },
+  "Scenarios": {
+    "joint-operations": {
+      "CreatedAt": "11/29/2025 10:51:11 AM",
+      "Objectives": [
+        "Coordinate EW and cyber effects",
+        "Multi-domain battle management",
+        "Real-time threat assessment"
+      ],
+      "Status": "Active",
+      "CreatedBy": "admin",
+      "Duration": "4 hours",
+      "Name": "Joint EW/Cyber Operations",
+      "Description": "Integrated electronic warfare and cyber operations",
+      "Id": "joint-operations",
+      "Difficulty": "Expert"
+    },
+    "advanced-cyber": {
+      "CreatedAt": "11/29/2025 10:51:11 AM",
+      "Objectives": [
+        "Advanced network penetration",
+        "Multi-vector attack coordination",
+        "Incident response procedures"
+      ],
+      "Status": "Draft",
+      "CreatedBy": "instructor",
+      "Duration": "2 hours",
+      "Name": "Advanced Cyber Operations",
+      "Description": "Complex cyber warfare scenarios and defense strategies",
+      "Id": "advanced-cyber",
+      "Difficulty": "Advanced"
+    },
+    "basic-ew": {
+      "CreatedAt": "11/29/2025 10:51:11 AM",
+      "Objectives": [
+        "Understand radar detection principles",
+        "Learn basic jamming techniques",
+        "Identify EW countermeasures"
+      ],
+      "Status": "Active",
+      "CreatedBy": "admin",
+      "Duration": "30 minutes",
+      "Name": "Basic Electronic Warfare",
+      "Description": "Introduction to EW concepts and jamming techniques",
+      "Id": "basic-ew",
+      "Difficulty": "Beginner"
+    }
+  },
+  "AuditLogs": [
+    {
+      "UserId": "admin",
+      "Details": "Console login successful",
+      "Action": "Login",
+      "Timestamp": "11/29/2025 10:51:22 AM"
+    }
+  ]
+}

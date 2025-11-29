@@ -1,0 +1,561 @@
+{% extends "base.html" %}
+
+{% block title %}Running: {{ scenario.name }} - CEW Platform{% endblock %}
+
+{% block content %}
+<div class="run-header">
+    <div class="run-info">
+        <h1>{{ scenario.name }}</h1>
+        <span class="status-badge active">● Running</span>
+    </div>
+    <div class="run-actions">
+        <a href="/scenarios/{{ scenario.id }}/edit" class="btn">✏️ Edit Topology</a>
+        <a href="/scenarios" class="btn">✕ End Session</a>
+    </div>
+</div>
+
+<div class="run-layout">
+    <!-- Left: Network Topology Visualization -->
+    <div class="topology-panel">
+        <div class="panel-header">
+            <h3>🗺️ Network Topology</h3>
+            <span class="hint">Visual reference of target network</span>
+        </div>
+        <div id="topology-view"></div>
+        
+        <!-- Target Info -->
+        <div class="target-list">
+            <h4>Discovered Hosts</h4>
+            <div id="discovered-hosts">
+                <p class="empty-hint">Run <code>nmap</code> to discover hosts</p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Right: Terminal -->
+    <div class="terminal-panel">
+        <div class="panel-header">
+            <h3>💻 Terminal</h3>
+            <div class="terminal-controls">
+                <button class="btn btn-sm" onclick="clearTerminal()">Clear</button>
+                <button class="btn btn-sm" onclick="showHelp()">Help</button>
+            </div>
+        </div>
+        
+        <div class="terminal-container" id="terminal">
+            <div class="terminal-output" id="terminal-output">
+                <div class="terminal-welcome">
+┌─────────────────────────────────────────────────────────────┐
+│           CEW Training Platform - Simulated Terminal         │
+│                                                               │
+│  Scenario: {{ scenario.name }}                               
+│  Type 'help' for available commands                          │
+│                                                               │
+│  ⚠️  This is a SIMULATED environment for training            │
+└─────────────────────────────────────────────────────────────┘
+                </div>
+            </div>
+            
+            <div class="terminal-input-line">
+                <span class="prompt">root@kali:~# </span>
+                <form id="terminal-form" hx-post="/scenarios/{{ scenario.id }}/terminal" 
+                      hx-target="#terminal-output" hx-swap="beforeend"
+                      hx-on::after-request="scrollTerminal(); clearInput();">
+                    <input type="text" name="command" id="command-input" 
+                           autocomplete="off" autofocus spellcheck="false"
+                           placeholder="Enter command...">
+                </form>
+            </div>
+        </div>
+        
+        <!-- Quick Commands -->
+        <div class="quick-commands">
+            <span class="quick-label">Quick:</span>
+            <button onclick="runCommand('help')">help</button>
+            <button onclick="runCommand('nmap 192.168.1.0/24')">nmap scan</button>
+            <button onclick="runCommand('ifconfig')">ifconfig</button>
+            <button onclick="runCommand('history')">history</button>
+        </div>
+    </div>
+</div>
+
+<!-- Objectives Panel (collapsible) -->
+<div class="objectives-panel">
+    <h3 onclick="toggleObjectives()">📋 Scenario Objectives <span id="obj-toggle">▼</span></h3>
+    <div id="objectives-content">
+        <div class="objective">
+            <input type="checkbox" id="obj1" onclick="updateProgress()">
+            <label for="obj1">Perform network reconnaissance</label>
+        </div>
+        <div class="objective">
+            <input type="checkbox" id="obj2" onclick="updateProgress()">
+            <label for="obj2">Identify running services on target</label>
+        </div>
+        <div class="objective">
+            <input type="checkbox" id="obj3" onclick="updateProgress()">
+            <label for="obj3">Find potential vulnerabilities</label>
+        </div>
+        <div class="objective">
+            <input type="checkbox" id="obj4" onclick="updateProgress()">
+            <label for="obj4">Document findings</label>
+        </div>
+        <div class="progress-bar">
+            <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
+        </div>
+        <span class="progress-text" id="progress-text">0% Complete</span>
+    </div>
+</div>
+
+<!-- vis.js for topology -->
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+
+<script>
+// Terminal functions
+function scrollTerminal() {
+    const output = document.getElementById('terminal-output');
+    output.scrollTop = output.scrollHeight;
+}
+
+function clearInput() {
+    document.getElementById('command-input').value = '';
+    document.getElementById('command-input').focus();
+}
+
+function clearTerminal() {
+    document.getElementById('terminal-output').innerHTML = '';
+}
+
+function showHelp() {
+    runCommand('help');
+}
+
+function runCommand(cmd) {
+    document.getElementById('command-input').value = cmd;
+    htmx.trigger('#terminal-form', 'submit');
+}
+
+// Command history
+let commandHistory = [];
+let historyIndex = -1;
+
+document.getElementById('command-input').addEventListener('keydown', function(e) {
+    if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (historyIndex < commandHistory.length - 1) {
+            historyIndex++;
+            this.value = commandHistory[commandHistory.length - 1 - historyIndex];
+        }
+    } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (historyIndex > 0) {
+            historyIndex--;
+            this.value = commandHistory[commandHistory.length - 1 - historyIndex];
+        } else {
+            historyIndex = -1;
+            this.value = '';
+        }
+    }
+});
+
+document.getElementById('terminal-form').addEventListener('submit', function(e) {
+    const input = document.getElementById('command-input').value.trim();
+    if (input) {
+        commandHistory.push(input);
+        historyIndex = -1;
+        
+        // Check for discovery commands to update the sidebar
+        if (input.toLowerCase().includes('nmap')) {
+            setTimeout(updateDiscoveredHosts, 500);
+        }
+    }
+});
+
+// Topology visualization (read-only)
+const topology = {{ topology_json | safe }};
+
+function initTopology() {
+    const container = document.getElementById('topology-view');
+    
+    const nodeTypes = {
+        attacker: { color: '#ef4444', shape: 'box' },
+        server: { color: '#22c55e', shape: 'box' },
+        workstation: { color: '#3b82f6', shape: 'box' },
+        router: { color: '#f59e0b', shape: 'diamond' },
+        firewall: { color: '#8b5cf6', shape: 'box' },
+        database: { color: '#06b6d4', shape: 'database' }
+    };
+    
+    const nodes = new vis.DataSet(topology.nodes.map(node => {
+        const typeConfig = nodeTypes[node.type] || nodeTypes.server;
+        return {
+            id: node.id,
+            label: node.label + '\n' + (node.ip || ''),
+            x: node.x,
+            y: node.y,
+            color: typeConfig.color,
+            shape: typeConfig.shape,
+            font: { color: '#fff', size: 11, multi: true }
+        };
+    }));
+    
+    const edges = new vis.DataSet(topology.connections.map((conn, i) => ({
+        id: 'edge_' + i,
+        from: conn.from,
+        to: conn.to,
+        color: { color: '#666' },
+        width: 2
+    })));
+    
+    const network = new vis.Network(container, { nodes, edges }, {
+        physics: { enabled: false },
+        interaction: { 
+            dragNodes: false,
+            dragView: true,
+            zoomView: true
+        },
+        nodes: {
+            shadow: true,
+            font: { color: '#fff', size: 11 }
+        },
+        edges: {
+            shadow: true,
+            smooth: { type: 'continuous' }
+        }
+    });
+    
+    // Click node to show info
+    network.on('click', function(params) {
+        if (params.nodes.length > 0) {
+            const nodeId = params.nodes[0];
+            const node = topology.nodes.find(n => n.id === nodeId);
+            if (node) {
+                showNodeInfo(node);
+            }
+        }
+    });
+}
+
+function showNodeInfo(node) {
+    const services = node.services ? node.services.join(', ') : 'Unknown';
+    alert(`Node: ${node.label}\nIP: ${node.ip || 'Unknown'}\nType: ${node.type}\nServices: ${services}`);
+}
+
+function updateDiscoveredHosts() {
+    const container = document.getElementById('discovered-hosts');
+    let html = '';
+    
+    topology.nodes.forEach(node => {
+        if (node.type !== 'attacker') {
+            html += `
+                <div class="discovered-host">
+                    <strong>${node.ip || 'Unknown'}</strong>
+                    <span>${node.label}</span>
+                </div>
+            `;
+        }
+    });
+    
+    container.innerHTML = html || '<p class="empty-hint">No hosts discovered yet</p>';
+}
+
+// Objectives
+function toggleObjectives() {
+    const content = document.getElementById('objectives-content');
+    const toggle = document.getElementById('obj-toggle');
+    if (content.style.display === 'none') {
+        content.style.display = 'block';
+        toggle.textContent = '▼';
+    } else {
+        content.style.display = 'none';
+        toggle.textContent = '▶';
+    }
+}
+
+function updateProgress() {
+    const checkboxes = document.querySelectorAll('.objective input[type="checkbox"]');
+    const checked = document.querySelectorAll('.objective input[type="checkbox"]:checked').length;
+    const percent = Math.round((checked / checkboxes.length) * 100);
+    
+    document.getElementById('progress-fill').style.width = percent + '%';
+    document.getElementById('progress-text').textContent = percent + '% Complete';
+}
+
+// Initialize
+document.addEventListener('DOMContentLoaded', function() {
+    initTopology();
+    document.getElementById('command-input').focus();
+});
+</script>
+
+<style>
+.run-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.run-info {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.run-info h1 {
+    margin: 0;
+    font-size: 1.5rem;
+}
+
+.run-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.run-layout {
+    display: grid;
+    grid-template-columns: 350px 1fr;
+    gap: 1rem;
+    height: calc(100vh - 320px);
+    min-height: 400px;
+}
+
+.topology-panel, .terminal-panel {
+    background: white;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    background: var(--gray-50);
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.panel-header h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.panel-header .hint {
+    font-size: 0.75rem;
+    color: var(--gray-500);
+}
+
+#topology-view {
+    flex: 1;
+    min-height: 200px;
+    background: #1a1a2e;
+}
+
+.target-list {
+    padding: 1rem;
+    border-top: 1px solid var(--gray-200);
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.target-list h4 {
+    margin: 0 0 0.75rem 0;
+    font-size: 0.875rem;
+    color: var(--gray-600);
+}
+
+.discovered-host {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.5rem;
+    background: var(--gray-50);
+    border-radius: 4px;
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+}
+
+.discovered-host strong {
+    font-family: monospace;
+}
+
+.empty-hint {
+    color: var(--gray-500);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+.empty-hint code {
+    background: var(--gray-100);
+    padding: 0.125rem 0.375rem;
+    border-radius: 3px;
+}
+
+/* Terminal Styles */
+.terminal-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: #0d1117;
+    font-family: 'Fira Code', 'Monaco', 'Consolas', monospace;
+    font-size: 13px;
+}
+
+.terminal-output {
+    flex: 1;
+    padding: 1rem;
+    overflow-y: auto;
+    color: #c9d1d9;
+    line-height: 1.5;
+}
+
+.terminal-welcome {
+    color: #58a6ff;
+    white-space: pre;
+    margin-bottom: 1rem;
+    font-size: 11px;
+}
+
+.terminal-input-line {
+    display: flex;
+    align-items: center;
+    padding: 0.5rem 1rem;
+    background: #161b22;
+    border-top: 1px solid #30363d;
+}
+
+.prompt {
+    color: #7ee787;
+    margin-right: 0.5rem;
+    white-space: nowrap;
+}
+
+.terminal-input-line form {
+    flex: 1;
+}
+
+.terminal-input-line input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #c9d1d9;
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.terminal-input-line input::placeholder {
+    color: #484f58;
+}
+
+.quick-commands {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    background: var(--gray-50);
+    border-top: 1px solid var(--gray-200);
+    flex-wrap: wrap;
+}
+
+.quick-label {
+    font-size: 0.75rem;
+    color: var(--gray-500);
+}
+
+.quick-commands button {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    background: white;
+    border: 1px solid var(--gray-300);
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: monospace;
+}
+
+.quick-commands button:hover {
+    background: var(--gray-100);
+}
+
+/* Objectives Panel */
+.objectives-panel {
+    background: white;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    margin-top: 1rem;
+    padding: 1rem;
+}
+
+.objectives-panel h3 {
+    margin: 0 0 1rem 0;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.objective {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem;
+    border-radius: 4px;
+}
+
+.objective:hover {
+    background: var(--gray-50);
+}
+
+.objective input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+}
+
+.objective label {
+    cursor: pointer;
+    flex: 1;
+}
+
+.progress-bar {
+    height: 8px;
+    background: var(--gray-200);
+    border-radius: 4px;
+    margin-top: 1rem;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    background: var(--success);
+    transition: width 0.3s ease;
+}
+
+.progress-text {
+    display: block;
+    text-align: center;
+    font-size: 0.875rem;
+    color: var(--gray-600);
+    margin-top: 0.5rem;
+}
+
+/* Terminal output styling */
+:root {
+    --term-red: #f85149;
+    --term-green: #7ee787;
+    --term-yellow: #d29922;
+    --term-blue: #58a6ff;
+    --term-cyan: #39c5cf;
+}
+
+@media (max-width: 900px) {
+    .run-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: 300px 1fr;
+    }
+}
+</style>
+{% endblock %}

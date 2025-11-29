@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+
+{% block title %}Network Topology - {{ scenario.name }} - CEW Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Network Topology Editor</h1>
+        <p>Scenario: <strong>{{ scenario.name }}</strong></p>
+    </div>
+    <div class="topology-actions">
+        <button id="add-node-btn" class="btn btn-primary">+ Add Device</button>
+        <button id="save-topology-btn" class="btn btn-success">💾 Save</button>
+        <a href="/scenarios" class="btn">← Back to Scenarios</a>
+    </div>
+</div>
+
+<!-- Save Status -->
+<div id="save-status"></div>
+
+<!-- Topology Canvas -->
+<div class="topology-container">
+    <div id="network-canvas" class="network-canvas"></div>
+    
+    <!-- Device Palette -->
+    <div class="device-palette">
+        <h3>Device Types</h3>
+        <div class="device-grid">
+            <div class="device-type" data-device="router">
+                <span class="device-icon">🔀</span>
+                <span>Router</span>
+            </div>
+            <div class="device-type" data-device="switch">
+                <span class="device-icon">🔌</span>
+                <span>Switch</span>
+            </div>
+            <div class="device-type" data-device="firewall">
+                <span class="device-icon">🛡️</span>
+                <span>Firewall</span>
+            </div>
+            <div class="device-type" data-device="server">
+                <span class="device-icon">🖥️</span>
+                <span>Server</span>
+            </div>
+            <div class="device-type" data-device="workstation">
+                <span class="device-icon">💻</span>
+                <span>Workstation</span>
+            </div>
+            <div class="device-type" data-device="sensor">
+                <span class="device-icon">📡</span>
+                <span>EW Sensor</span>
+            </div>
+            <div class="device-type" data-device="jammer">
+                <span class="device-icon">📢</span>
+                <span>EW Jammer</span>
+            </div>
+            <div class="device-type" data-device="antenna">
+                <span class="device-icon">📶</span>
+                <span>Antenna</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Device Properties Modal -->
+<div id="device-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Device Properties</h2>
+            <button class="modal-close" onclick="closeDeviceModal()">&times;</button>
+        </div>
+        <form id="device-form">
+            <div class="form-group">
+                <label for="device-label">Device Name</label>
+                <input type="text" id="device-label" name="label" required>
+            </div>
+            <div class="form-group">
+                <label for="device-ip">IP Address</label>
+                <input type="text" id="device-ip" name="ip" placeholder="192.168.1.1">
+            </div>
+            <div class="form-group">
+                <label for="device-description">Description</label>
+                <textarea id="device-description" name="description" rows="3"></textarea>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn" onclick="closeDeviceModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Device</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+// Network topology editor JavaScript
+let network;
+let nodes;
+let edges;
+let selectedDeviceType = null;
+let editingNode = null;
+
+// Device type configurations
+const deviceTypes = {
+    router: { icon: '🔀', color: '#3b82f6', shape: 'box' },
+    switch: { icon: '🔌', color: '#10b981', shape: 'box' },
+    firewall: { icon: '🛡️', color: '#f59e0b', shape: 'box' },
+    server: { icon: '🖥️', color: '#8b5cf6', shape: 'box' },
+    workstation: { icon: '💻', color: '#6b7280', shape: 'box' },
+    sensor: { icon: '📡', color: '#ef4444', shape: 'circle' },
+    jammer: { icon: '📢', color: '#dc2626', shape: 'circle' },
+    antenna: { icon: '📶', color: '#059669', shape: 'triangle' }
+};
+
+// Initialize network
+function initNetwork() {
+    // Load existing topology data
+    const topologyData = {{ topology_data | tojson | safe }};
+    
+    nodes = new vis.DataSet(topologyData.nodes || []);
+    edges = new vis.DataSet(topologyData.edges || []);
+    
+    const container = document.getElementById('network-canvas');
+    const data = { nodes: nodes, edges: edges };
+    
+    const options = {
+        nodes: {
+            borderWidth: 2,
+            shadow: true,
+            font: { size: 12, color: '#ffffff' }
+        },
+        edges: {
+            width: 2,
+            shadow: true,
+            smooth: { type: 'continuous' }
+        },
+        physics: {
+            enabled: true,
+            stabilization: { iterations: 100 }
+        },
+        interaction: {
+            dragNodes: true,
+            dragView: true,
+            zoomView: true
+        }
+    };
+    
+    network = new vis.Network(container, data, options);
+    
+    // Event listeners
+    network.on('click', function(params) {
+        if (selectedDeviceType && params.pointer.canvas) {
+            addDevice(params.pointer.canvas.x, params.pointer.canvas.y);
+        }
+    });
+    
+    network.on('doubleClick', function(params) {
+        if (params.nodes.length > 0) {
+            editDevice(params.nodes[0]);
+        }
+    });
+}
+
+// Device palette interactions
+document.querySelectorAll('.device-type').forEach(item => {
+    item.addEventListener('click', function() {
+        // Remove active class from all
+        document.querySelectorAll('.device-type').forEach(d => d.classList.remove('active'));
+        
+        // Add active class to selected
+        this.classList.add('active');
+        selectedDeviceType = this.dataset.device;
+        
+        // Change cursor
+        document.getElementById('network-canvas').style.cursor = 'crosshair';
+    });
+});
+
+// Add device to network
+function addDevice(x, y) {
+    if (!selectedDeviceType) return;
+    
+    const deviceConfig = deviceTypes[selectedDeviceType];
+    const nodeId = 'node_' + Date.now();
+    
+    editingNode = {
+        id: nodeId,
+        x: x,
+        y: y,
+        label: selectedDeviceType.charAt(0).toUpperCase() + selectedDeviceType.slice(1),
+        title: `${selectedDeviceType} device`,
+        color: deviceConfig.color,
+        shape: deviceConfig.shape,
+        font: { color: '#ffffff' },
+        deviceType: selectedDeviceType,
+        icon: deviceConfig.icon,
+        ip: '',
+        description: ''
+    };
+    
+    // Open properties modal
+    document.getElementById('device-label').value = editingNode.label;
+    document.getElementById('device-ip').value = '';
+    document.getElementById('device-description').value = '';
+    document.getElementById('device-modal').classList.add('active');
+}
+
+// Edit existing device
+function editDevice(nodeId) {
+    const node = nodes.get(nodeId);
+    if (!node) return;
+    
+    editingNode = node;
+    
+    // Populate form
+    document.getElementById('device-label').value = node.label || '';
+    document.getElementById('device-ip').value = node.ip || '';
+    document.getElementById('device-description').value = node.description || '';
+    
+    document.getElementById('device-modal').classList.add('active');
+}
+
+// Device form submission
+document.getElementById('device-form').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    if (!editingNode) return;
+    
+    // Update node data
+    editingNode.label = document.getElementById('device-label').value;
+    editingNode.ip = document.getElementById('device-ip').value;
+    editingNode.description = document.getElementById('device-description').value;
+    
+    // Create display label with IP if provided
+    let displayLabel = editingNode.label;
+    if (editingNode.ip) {
+        displayLabel += `\\n${editingNode.ip}`;
+    }
+    editingNode.label = displayLabel;
+    
+    // Add or update node
+    if (nodes.get(editingNode.id)) {
+        nodes.update(editingNode);
+    } else {
+        nodes.add(editingNode);
+    }
+    
+    closeDeviceModal();
+    clearSelection();
+});
+
+// Close device modal
+function closeDeviceModal() {
+    document.getElementById('device-modal').classList.remove('active');
+    editingNode = null;
+}
+
+// Clear device selection
+function clearSelection() {
+    selectedDeviceType = null;
+    document.querySelectorAll('.device-type').forEach(d => d.classList.remove('active'));
+    document.getElementById('network-canvas').style.cursor = 'default';
+}
+
+// Save topology
+document.getElementById('save-topology-btn').addEventListener('click', function() {
+    const topologyData = {
+        nodes: nodes.get(),
+        edges: edges.get()
+    };
+    
+    // Send to server via HTMX form
+    const formData = new FormData();
+    formData.append('topology_data', JSON.stringify(topologyData));
+    
+    fetch('/topology/{{ scenario.id }}/save', {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.text())
+    .then(html => {
+        document.getElementById('save-status').innerHTML = html;
+        // Clear status after 3 seconds
+        setTimeout(() => {
+            document.getElementById('save-status').innerHTML = '';
+        }, 3000);
+    })
+    .catch(error => {
+        document.getElementById('save-status').innerHTML = '<div class="alert error">Error saving topology</div>';
+    });
+});
+
+// Add connection mode
+document.getElementById('add-node-btn').addEventListener('click', function() {
+    clearSelection();
+    // Could add connection mode logic here
+});
+
+// Initialize when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    initNetwork();
+});
+
+// Handle ESC key to clear selection
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        clearSelection();
+        closeDeviceModal();
+    }
+});
+</script>
+{% endblock %}

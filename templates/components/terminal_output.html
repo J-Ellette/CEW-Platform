@@ -1,0 +1,34 @@
+<div class="command-block">
+    <div class="command-line">
+        <span class="prompt-echo">root@kali:~#</span> {{ command }}
+    </div>
+    <div class="output-text">{{ output }}</div>
+</div>
+
+<style>
+.command-block {
+    margin-bottom: 0.5rem;
+}
+
+.command-line {
+    color: #7ee787;
+}
+
+.prompt-echo {
+    color: #7ee787;
+    margin-right: 0.5rem;
+}
+
+.output-text {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    color: #c9d1d9;
+    padding-left: 0;
+    margin-top: 0.25rem;
+}
+
+/* Colorize specific output patterns */
+.output-text:has-text("open") {
+    color: #7ee787;
+}
+</style>

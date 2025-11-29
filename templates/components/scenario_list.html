@@ -1,0 +1,64 @@
+<div class="table-container">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Description</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for scenario in scenarios %}
+            <tr>
+                <td><strong>{{ scenario.name }}</strong></td>
+                <td>{{ scenario.description or '-' }}</td>
+                <td>
+                    <span class="status-badge {{ scenario.status }}">{{ scenario.status }}</span>
+                </td>
+                <td>{{ scenario.created_at.strftime('%Y-%m-%d') }}</td>
+                <td class="actions">
+                    <!-- Always show Run and Edit -->
+                    <a href="/scenarios/{{ scenario.id }}/run" class="btn btn-sm btn-success">▶ Run</a>
+                    
+                    {% if user.role in ['admin', 'instructor'] %}
+                    <a href="/scenarios/{{ scenario.id }}/edit" class="btn btn-sm">✏️ Edit</a>
+                    
+                    {% if scenario.status == 'draft' %}
+                    <form hx-post="/scenarios/{{ scenario.id }}/status" hx-target="#scenario-list" style="display:inline">
+                        <input type="hidden" name="status" value="active">
+                        <button type="submit" class="btn btn-sm btn-primary">Activate</button>
+                    </form>
+                    {% elif scenario.status == 'active' %}
+                    <form hx-post="/scenarios/{{ scenario.id }}/status" hx-target="#scenario-list" style="display:inline">
+                        <input type="hidden" name="status" value="archived">
+                        <button type="submit" class="btn btn-sm">Archive</button>
+                    </form>
+                    {% endif %}
+                    
+                    <button hx-delete="/scenarios/{{ scenario.id }}" hx-target="#scenario-list" 
+                            hx-confirm="Delete this scenario?" class="btn btn-sm btn-danger">🗑️</button>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="5" class="empty-state">No scenarios yet. Create one to get started!</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<style>
+.actions {
+    display: flex;
+    gap: 0.375rem;
+    flex-wrap: wrap;
+}
+
+.actions .btn-sm {
+    white-space: nowrap;
+}
+</style>

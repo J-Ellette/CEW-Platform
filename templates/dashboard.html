@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - CEW Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Dashboard</h1>
+    <p>Welcome back, {{ user.username }}</p>
+</div>
+
+<!-- Stats Cards -->
+<div id="stats-grid" class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-icon">📋</div>
+        <div class="stat-info">
+            <span id="total-scenarios" class="stat-value">{{ stats.total_scenarios }}</span>
+            <span class="stat-label">Total Scenarios</span>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon">🟢</div>
+        <div class="stat-info">
+            <span id="active-scenarios" class="stat-value">{{ stats.active_scenarios }}</span>
+            <span class="stat-label">Active Scenarios</span>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon">👥</div>
+        <div class="stat-info">
+            <span id="total-users" class="stat-value">{{ stats.total_users }}</span>
+            <span class="stat-label">Total Users</span>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon">✅</div>
+        <div class="stat-info">
+            <span id="system-status" class="stat-value">Online</span>
+            <span class="stat-label">System Status</span>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions -->
+<div class="section">
+    <h2>Quick Actions</h2>
+    <div class="action-grid">
+        <a href="/scenarios" class="action-card">
+            <span class="action-icon">📋</span>
+            <span class="action-title">Manage Scenarios</span>
+            <span class="action-desc">Create, edit, and launch training scenarios</span>
+        </a>
+        
+        {% if user.role in ['admin', 'instructor'] %}
+        <a href="/scenarios" class="action-card">
+            <span class="action-icon">🚀</span>
+            <span class="action-title">Launch Training</span>
+            <span class="action-desc">Start a new training session</span>
+        </a>
+        {% endif %}
+        
+        {% if user.role == 'admin' %}
+        <a href="/users" class="action-card">
+            <span class="action-icon">👥</span>
+            <span class="action-title">User Management</span>
+            <span class="action-desc">Add, edit, and manage user accounts</span>
+        </a>
+        {% endif %}
+        
+        <div class="action-card">
+            <span class="action-icon">📊</span>
+            <span class="action-title">View Reports</span>
+            <span class="action-desc">Training progress and analytics</span>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Activity -->
+<div class="section">
+    <h2>Recent Activity <span id="activity-status" class="connection-status">🔴 Connecting...</span></h2>
+    <div id="activity-list" class="activity-list">
+        {% for log in recent_activity %}
+        <div class="activity-item">
+            <span class="activity-action">{{ log.action }}</span>
+            <span class="activity-details">{{ log.details }}</span>
+            <span class="activity-time">{{ log.timestamp.strftime('%Y-%m-%d %H:%M') }}</span>
+        </div>
+        {% else %}
+        <p class="empty-state">No recent activity</p>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Live Updates Notification -->
+<div id="live-notifications" class="live-notifications"></div>
+
+<script>
+// Dashboard SSE connection for real-time updates
+let eventSource = null;
+let reconnectAttempts = 0;
+const maxReconnectAttempts = 5;
+
+// WebSocket connection for live collaboration
+let websocket = null;
+let wsReconnectAttempts = 0;
+const wsMaxReconnectAttempts = 5;
+
+function connectSSE() {
+    if (eventSource) {
+        eventSource.close();
+    }
+    
+    eventSource = new EventSource('/events?event_type=dashboard');
+    
+    eventSource.onopen = function(event) {
+        console.log('SSE Dashboard connection opened');
+        document.getElementById('activity-status').innerHTML = '🟢 Live';
+        reconnectAttempts = 0;
+    };
+    
+    eventSource.onmessage = function(event) {
+        try {
+            const data = JSON.parse(event.data);
+            handleDashboardUpdate(data);
+        } catch (e) {
+            console.error('Error parsing SSE data:', e);
+        }
+    };
+    
+    eventSource.onerror = function(event) {
+        console.log('SSE Dashboard connection error');
+        document.getElementById('activity-status').innerHTML = '🔴 Disconnected';
+        
+        if (reconnectAttempts < maxReconnectAttempts) {
+            reconnectAttempts++;
+            setTimeout(() => {
+                console.log(`Reconnecting attempt ${reconnectAttempts}...`);
+                connectSSE();
+            }, 2000 * reconnectAttempts);
+        }
+    };
+}
+
+function handleDashboardUpdate(data) {
+    switch (data.type) {
+        case 'connected':
+            showNotification('Connected to live updates', 'success');
+            break;
+            
+        case 'keepalive':
+            // Just update status to show we're still connected
+            document.getElementById('activity-status').innerHTML = '🟢 Live';
+            break;
+            
+        default:
+            if (data.data && data.data.stats) {
+                updateStats(data.data.stats);
+            }
+            
+            if (data.data && data.data.activity) {
+                updateActivity(data.data.activity);
+            }
+            
+            if (data.data && data.data.type === 'scenario_change') {
+                showNotification(data.data.message, 'info');
+            }
+            break;
+    }
+}
+
+function updateStats(stats) {
+    document.getElementById('total-scenarios').textContent = stats.scenarios || 0;
+    document.getElementById('active-scenarios').textContent = stats.active || 0;
+    document.getElementById('total-users').textContent = stats.users || 0;
+}
+
+function updateActivity(activities) {
+    const activityList = document.getElementById('activity-list');
+    
+    if (activities.length === 0) {
+        activityList.innerHTML = '<p class="empty-state">No recent activity</p>';
+        return;
+    }
+    
+    activityList.innerHTML = activities.map(activity => `
+        <div class="activity-item">
+            <span class="activity-action">${activity.action}</span>
+            <span class="activity-details">${activity.details}</span>
+            <span class="activity-time">${activity.timestamp}</span>
+        </div>
+    `).join('');
+}
+
+function showNotification(message, type = 'info') {
+    const notifications = document.getElementById('live-notifications');
+    const notification = document.createElement('div');
+    notification.className = `live-notification ${type}`;
+    notification.innerHTML = `
+        <span class="notification-message">${message}</span>
+        <button class="notification-close" onclick="this.parentElement.remove()">&times;</button>
+    `;
+    
+    notifications.appendChild(notification);
+    
+    // Auto-remove after 5 seconds
+    setTimeout(() => {
+        if (notification.parentElement) {
+            notification.remove();
+        }
+    }, 5000);
+}
+
+function connectWebSocket() {
+    if (websocket) {
+        websocket.close();
+    }
+    
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws/general`;
+    
+    websocket = new WebSocket(wsUrl);
+    
+    websocket.onopen = function(event) {
+        console.log('WebSocket Dashboard connection opened');
+        wsReconnectAttempts = 0;
+        
+        // Send ping to test connection
+        websocket.send(JSON.stringify({type: 'ping'}));
+    };
+    
+    websocket.onmessage = function(event) {
+        try {
+            const data = JSON.parse(event.data);
+            handleWebSocketMessage(data);
+        } catch (e) {
+            console.error('Error parsing WebSocket data:', e);
+        }
+    };
+    
+    websocket.onerror = function(error) {
+        console.log('WebSocket Dashboard connection error:', error);
+    };
+    
+    websocket.onclose = function(event) {
+        console.log('WebSocket Dashboard connection closed');
+        
+        if (wsReconnectAttempts < wsMaxReconnectAttempts) {
+            wsReconnectAttempts++;
+            setTimeout(() => {
+                console.log(`WebSocket reconnecting attempt ${wsReconnectAttempts}...`);
+                connectWebSocket();
+            }, 2000 * wsReconnectAttempts);
+        }
+    };
+}
+
+function handleWebSocketMessage(data) {
+    switch (data.type) {
+        case 'pong':
+            console.log('WebSocket ping successful');
+            break;
+            
+        case 'notification':
+            showNotification(data.message, 'info');
+            break;
+            
+        case 'scenario_created':
+            showNotification(`New scenario "${data.scenario.name}" created by ${data.user}`, 'success');
+            // Refresh stats if needed
+            updateStatsFromServer();
+            break;
+            
+        case 'scenario_deleted':
+            showNotification(`Scenario "${data.scenario_name}" deleted by ${data.user}`, 'warning');
+            updateStatsFromServer();
+            break;
+            
+        case 'scenario_updated':
+            showNotification(`Scenario "${data.scenario_name}" updated by ${data.user}`, 'info');
+            updateStatsFromServer();
+            break;
+            
+        case 'user_joined':
+            showNotification(`${data.user} joined the platform`, 'info');
+            break;
+            
+        case 'user_left':
+            showNotification(`${data.user} left the platform`, 'info');
+            break;
+            
+        default:
+            console.log('Unknown WebSocket message type:', data.type);
+    }
+}
+
+function updateStatsFromServer() {
+    fetch('/api/stats/live')
+        .then(response => response.json())
+        .then(data => {
+            if (data.stats) {
+                updateStats(data.stats);
+            }
+        })
+        .catch(error => console.error('Error fetching stats:', error));
+}
+
+// Start SSE and WebSocket connections when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    connectSSE();
+    connectWebSocket();
+    
+    // Periodically trigger stats refresh
+    setInterval(function() {
+        fetch('/api/stats/live')
+            .then(response => response.json())
+            .catch(error => console.error('Error fetching stats:', error));
+    }, 30000); // Every 30 seconds
+    
+    // Periodically trigger activity refresh
+    setInterval(function() {
+        fetch('/api/activity/live')
+            .then(response => response.json())
+            .catch(error => console.error('Error fetching activity:', error));
+    }, 10000); // Every 10 seconds
+});
+
+// Close connections when page unloads
+window.addEventListener('beforeunload', function() {
+    if (eventSource) {
+        eventSource.close();
+    }
+    if (websocket) {
+        websocket.close();
+    }
+});
+</script>
+
+{% endblock %}

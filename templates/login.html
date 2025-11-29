@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - CEW Platform</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="login-body">
+    <div class="login-container">
+        <div class="login-box">
+            <div class="login-header">
+                <span class="logo-large">⚡</span>
+                <h1>CEW Training Platform</h1>
+                <p>Cyber & Electronic Warfare Training</p>
+            </div>
+            
+            {% if error %}
+            <div class="alert error">{{ error }}</div>
+            {% endif %}
+            
+            <form method="POST" action="/login" class="login-form">
+                <div class="form-group">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" name="username" required autofocus>
+                </div>
+                
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                
+                <button type="submit" class="btn btn-primary btn-block">Login</button>
+            </form>
+            
+            <div class="login-footer">
+                <p><strong>Default Accounts:</strong></p>
+                <table class="credentials-table">
+                    <tr><td>admin</td><td>admin123</td><td><span class="badge admin">Admin</span></td></tr>
+                    <tr><td>instructor</td><td>instructor123</td><td><span class="badge instructor">Instructor</span></td></tr>
+                    <tr><td>trainee</td><td>trainee123</td><td><span class="badge trainee">Trainee</span></td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

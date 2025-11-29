@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Test - CEW Platform</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 2rem;
+            background: #f9fafb;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 2rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+            font-weight: 500;
+        }
+        .connected { background: #d1fae5; color: #065f46; }
+        .disconnected { background: #fee2e2; color: #991b1b; }
+        .connecting { background: #fef3c7; color: #92400e; }
+        .messages {
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            height: 300px;
+            overflow-y: auto;
+            padding: 1rem;
+            margin: 1rem 0;
+            background: #f9fafb;
+        }
+        .message {
+            padding: 0.5rem;
+            margin-bottom: 0.5rem;
+            border-radius: 4px;
+            background: white;
+            border-left: 3px solid #3b82f6;
+        }
+        .controls {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+        input[type="text"] {
+            flex: 1;
+            padding: 0.75rem;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+        }
+        button {
+            padding: 0.75rem 1.5rem;
+            background: #3b82f6;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>CEW Platform WebSocket Test</h1>
+        <p>This page tests the WebSocket functionality for live collaboration.</p>
+        
+        <div id="status" class="status connecting">🔄 Connecting to WebSocket...</div>
+        
+        <h3>Messages</h3>
+        <div id="messages" class="messages"></div>
+        
+        <div class="controls">
+            <input type="text" id="messageInput" placeholder="Type a test message..." disabled>
+            <button id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+            <button onclick="sendPing()">Ping</button>
+            <button onclick="reconnect()">Reconnect</button>
+        </div>
+        
+        <div style="margin-top: 2rem;">
+            <h4>Test Features:</h4>
+            <button onclick="testScenarioUpdate()">Test Scenario Update</button>
+            <button onclick="testUserActivity()">Test User Activity</button>
+            <button onclick="testChatMessage()">Test Chat Message</button>
+        </div>
+    </div>
+
+    <script>
+        let websocket = null;
+        let reconnectAttempts = 0;
+        const maxReconnectAttempts = 5;
+
+        function addMessage(message, type = 'info') {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message';
+            
+            const timestamp = new Date().toLocaleTimeString();
+            messageDiv.innerHTML = `<strong>[${timestamp}]</strong> ${message}`;
+            
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function updateStatus(status, className) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = status;
+            statusDiv.className = `status ${className}`;
+        }
+
+        function connectWebSocket() {
+            if (websocket) {
+                websocket.close();
+            }
+            
+            // Use general room for testing
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}/ws/test?token=test_token`;
+            
+            addMessage(`Connecting to: ${wsUrl}`);
+            updateStatus('🔄 Connecting...', 'connecting');
+            
+            websocket = new WebSocket(wsUrl);
+            
+            websocket.onopen = function(event) {
+                addMessage('✅ WebSocket connection opened');
+                updateStatus('🟢 Connected', 'connected');
+                reconnectAttempts = 0;
+                
+                // Enable controls
+                document.getElementById('messageInput').disabled = false;
+                document.getElementById('sendBtn').disabled = false;
+                
+                // Send initial ping
+                sendPing();
+            };
+            
+            websocket.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleMessage(data);
+                } catch (e) {
+                    addMessage(`❌ Error parsing message: ${e.message}`);
+                }
+            };
+            
+            websocket.onerror = function(error) {
+                addMessage(`❌ WebSocket error: ${error}`);
+                updateStatus('🔴 Error', 'disconnected');
+            };
+            
+            websocket.onclose = function(event) {
+                addMessage(`🔴 WebSocket connection closed (code: ${event.code}, reason: ${event.reason})`);
+                updateStatus('🔴 Disconnected', 'disconnected');
+                
+                // Disable controls
+                document.getElementById('messageInput').disabled = true;
+                document.getElementById('sendBtn').disabled = true;
+                
+                if (reconnectAttempts < maxReconnectAttempts && event.code !== 4001) {
+                    reconnectAttempts++;
+                    const delay = 2000 * reconnectAttempts;
+                    addMessage(`⏳ Reconnecting in ${delay/1000} seconds... (attempt ${reconnectAttempts}/${maxReconnectAttempts})`);
+                    setTimeout(connectWebSocket, delay);
+                }
+            };
+        }
+
+        function handleMessage(data) {
+            switch (data.type) {
+                case 'pong':
+                    addMessage('🏓 Pong received - connection is alive');
+                    break;
+                    
+                case 'room_status':
+                    addMessage(`👥 Room status: ${data.users_online.join(', ')} (${data.users_online.length} users)`);
+                    break;
+                    
+                case 'user_joined':
+                    addMessage(`👋 ${data.user} joined the room`);
+                    break;
+                    
+                case 'user_left':
+                    addMessage(`👋 ${data.user} left the room`);
+                    break;
+                    
+                case 'scenario_update':
+                    addMessage(`📋 Scenario update from ${data.user}: ${JSON.stringify(data.data)}`);
+                    break;
+                    
+                case 'user_activity':
+                    addMessage(`🎯 User activity from ${data.user}: ${JSON.stringify(data.activity)}`);
+                    break;
+                    
+                case 'chat_message':
+                    addMessage(`💬 ${data.user}: ${data.message}`);
+                    break;
+                    
+                case 'notification':
+                    addMessage(`🔔 Notification: ${data.message}`);
+                    break;
+                    
+                default:
+                    addMessage(`📨 Unknown message type: ${data.type} - ${JSON.stringify(data)}`);
+            }
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            
+            if (message && websocket && websocket.readyState === WebSocket.OPEN) {
+                websocket.send(JSON.stringify({
+                    type: 'chat_message',
+                    message: message
+                }));
+                addMessage(`📤 Sent: ${message}`);
+                input.value = '';
+            }
+        }
+
+        function sendPing() {
+            if (websocket && websocket.readyState === WebSocket.OPEN) {
+                websocket.send(JSON.stringify({type: 'ping'}));
+                addMessage('📤 Ping sent');
+            }
+        }
+
+        function testScenarioUpdate() {
+            if (websocket && websocket.readyState === WebSocket.OPEN) {
+                websocket.send(JSON.stringify({
+                    type: 'scenario_update',
+                    data: {
+                        scenario_id: 1,
+                        action: 'edit',
+                        changes: ['name', 'description']
+                    }
+                }));
+                addMessage('📤 Test scenario update sent');
+            }
+        }
+
+        function testUserActivity() {
+            if (websocket && websocket.readyState === WebSocket.OPEN) {
+                websocket.send(JSON.stringify({
+                    type: 'user_activity',
+                    activity: {
+                        action: 'cursor_move',
+                        x: Math.floor(Math.random() * 800),
+                        y: Math.floor(Math.random() * 600)
+                    }
+                }));
+                addMessage('📤 Test user activity sent');
+            }
+        }
+
+        function testChatMessage() {
+            if (websocket && websocket.readyState === WebSocket.OPEN) {
+                const testMessages = [
+                    'Hello from WebSocket test!',
+                    'Testing live collaboration',
+                    'WebSocket is working great! 🚀'
+                ];
+                const randomMessage = testMessages[Math.floor(Math.random() * testMessages.length)];
+                
+                websocket.send(JSON.stringify({
+                    type: 'chat_message',
+                    message: randomMessage
+                }));
+                addMessage('📤 Test chat message sent');
+            }
+        }
+
+        function reconnect() {
+            reconnectAttempts = 0;
+            connectWebSocket();
+        }
+
+        // Handle Enter key in message input
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Start connection when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            addMessage('🚀 Starting WebSocket test page...');
+            connectWebSocket();
+        });
+
+        // Clean up when page unloads
+        window.addEventListener('beforeunload', function() {
+            if (websocket) {
+                websocket.close();
+            }
+        });
+    </script>
+</body>
+</html>

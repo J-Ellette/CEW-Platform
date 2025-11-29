@@ -1,0 +1,66 @@
+<!-- Network Topology Viewer Component -->
+<div class="topology-viewer">
+    <div id="topology-viewer-{{ scenario.id }}" class="network-viewer"></div>
+    <div class="topology-stats">
+        <div class="topology-stat">
+            <span class="topology-stat-value" id="node-count-{{ scenario.id }}">0</span>
+            <span class="topology-stat-label">Devices</span>
+        </div>
+        <div class="topology-stat">
+            <span class="topology-stat-value" id="connection-count-{{ scenario.id }}">0</span>
+            <span class="topology-stat-label">Connections</span>
+        </div>
+    </div>
+</div>
+
+<script>
+// Initialize topology viewer for scenario {{ scenario.id }}
+(function() {
+    fetch('/api/topology/{{ scenario.id }}')
+        .then(response => response.json())
+        .then(data => {
+            const container = document.getElementById('topology-viewer-{{ scenario.id }}');
+            if (!container) return;
+            
+            const nodes = new vis.DataSet(data.nodes || []);
+            const edges = new vis.DataSet(data.edges || []);
+            
+            const networkData = { nodes: nodes, edges: edges };
+            
+            const options = {
+                nodes: {
+                    borderWidth: 2,
+                    shadow: true,
+                    font: { size: 10, color: '#ffffff' }
+                },
+                edges: {
+                    width: 1,
+                    shadow: true,
+                    smooth: { type: 'continuous' }
+                },
+                physics: {
+                    enabled: true,
+                    stabilization: { iterations: 50 }
+                },
+                interaction: {
+                    dragNodes: false,
+                    dragView: true,
+                    zoomView: true
+                }
+            };
+            
+            const network = new vis.Network(container, networkData, options);
+            
+            // Update stats
+            document.getElementById('node-count-{{ scenario.id }}').textContent = nodes.length;
+            document.getElementById('connection-count-{{ scenario.id }}').textContent = edges.length;
+        })
+        .catch(error => {
+            console.error('Error loading topology:', error);
+            const container = document.getElementById('topology-viewer-{{ scenario.id }}');
+            if (container) {
+                container.innerHTML = '<div class="empty-state">No topology data available</div>';
+            }
+        });
+})();
+</script>

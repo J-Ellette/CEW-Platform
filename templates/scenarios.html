@@ -1,0 +1,430 @@
+{% extends "base.html" %}
+
+{% block title %}Scenarios - CEW Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Training Scenarios</h1>
+    {% if user.role in ['admin', 'instructor'] %}
+    <div class="header-actions">
+        <button class="btn" onclick="document.getElementById('import-modal').classList.add('active')">
+            📁 Import
+        </button>
+        <button class="btn btn-primary" onclick="document.getElementById('create-modal').classList.add('active')">
+            + New Scenario
+        </button>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Scenario List -->
+<div class="section-header">
+    <span id="scenario-status" class="connection-status">🔴 Connecting...</span>
+</div>
+<div id="scenario-list">
+    {% include "components/scenario_list.html" %}
+</div>
+
+<!-- Create Modal -->
+{% if user.role in ['admin', 'instructor'] %}
+<div id="create-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Create New Scenario</h2>
+            <button class="modal-close" onclick="document.getElementById('create-modal').classList.remove('active')">&times;</button>
+        </div>
+        <form hx-post="/scenarios/create" hx-target="#scenario-list" hx-swap="innerHTML"
+              hx-on::after-request="document.getElementById('create-modal').classList.remove('active'); this.reset()">
+            <div class="form-group">
+                <label for="name">Scenario Name</label>
+                <input type="text" id="name" name="name" required>
+            </div>
+            <div class="form-group">
+                <label for="description">Description</label>
+                <textarea id="description" name="description" rows="3"></textarea>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn" onclick="document.getElementById('create-modal').classList.remove('active')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Scenario</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Import Modal -->
+<div id="import-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Import Scenario</h2>
+            <button class="modal-close" onclick="document.getElementById('import-modal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div id="upload-status"></div>
+            
+            <div class="file-upload-area" id="upload-area">
+                <div class="upload-content">
+                    <div class="upload-icon">📁</div>
+                    <p class="upload-text">
+                        <strong>Drop your scenario file here</strong><br>
+                        or <button type="button" class="btn-link" onclick="document.getElementById('file-input').click()">browse files</button>
+                    </p>
+                    <p class="upload-hint">Supports .json and .cew files (max 10MB)</p>
+                </div>
+                
+                <form id="upload-form" hx-post="/scenarios/import" hx-target="#scenario-list" hx-swap="innerHTML" 
+                      hx-encoding="multipart/form-data" 
+                      hx-on::before-request="showUploadProgress()"
+                      hx-on::after-request="hideUploadProgress(); document.getElementById('import-modal').classList.remove('active'); document.getElementById('upload-form').reset()">
+                    <input type="file" id="file-input" name="file" accept=".json,.cew" style="display: none;" 
+                           onchange="handleFileSelect(this.files[0])">
+                </form>
+            </div>
+            
+            <div id="file-preview" class="file-preview" style="display: none;">
+                <div class="file-info">
+                    <span class="file-icon">📄</span>
+                    <div class="file-details">
+                        <div class="file-name" id="preview-name"></div>
+                        <div class="file-size" id="preview-size"></div>
+                    </div>
+                    <button type="button" class="btn-remove" onclick="clearFileSelection()">&times;</button>
+                </div>
+                <div class="file-actions">
+                    <button type="button" class="btn" onclick="clearFileSelection()">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="uploadFile()">Import Scenario</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// File upload handling
+let selectedFile = null;
+
+// Drag and drop handlers
+const uploadArea = document.getElementById('upload-area');
+const fileInput = document.getElementById('file-input');
+
+uploadArea.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadArea.classList.add('drag-over');
+});
+
+uploadArea.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    uploadArea.classList.remove('drag-over');
+});
+
+uploadArea.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadArea.classList.remove('drag-over');
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+        handleFileSelect(files[0]);
+    }
+});
+
+function handleFileSelect(file) {
+    if (!file) return;
+    
+    // Validate file type
+    if (!file.name.endsWith('.json') && !file.name.endsWith('.cew')) {
+        document.getElementById('upload-status').innerHTML = 
+            '<div class="alert error">Please select a .json or .cew file</div>';
+        return;
+    }
+    
+    // Validate file size (10MB)
+    if (file.size > 10 * 1024 * 1024) {
+        document.getElementById('upload-status').innerHTML = 
+            '<div class="alert error">File too large. Maximum size is 10MB</div>';
+        return;
+    }
+    
+    selectedFile = file;
+    
+    // Show file preview
+    document.getElementById('preview-name').textContent = file.name;
+    document.getElementById('preview-size').textContent = formatFileSize(file.size);
+    document.getElementById('file-preview').style.display = 'block';
+    document.getElementById('upload-area').style.display = 'none';
+    document.getElementById('upload-status').innerHTML = '';
+}
+
+function clearFileSelection() {
+    selectedFile = null;
+    document.getElementById('file-preview').style.display = 'none';
+    document.getElementById('upload-area').style.display = 'block';
+    document.getElementById('file-input').value = '';
+    document.getElementById('upload-status').innerHTML = '';
+}
+
+function uploadFile() {
+    if (!selectedFile) return;
+    
+    // Set the file input value and trigger form submission
+    const dt = new DataTransfer();
+    dt.items.add(selectedFile);
+    fileInput.files = dt.files;
+    
+    document.getElementById('upload-form').dispatchEvent(new Event('submit'));
+}
+
+function showUploadProgress() {
+    document.getElementById('upload-status').innerHTML = 
+        '<div class="alert">Importing scenario...</div>';
+}
+
+function hideUploadProgress() {
+    document.getElementById('upload-status').innerHTML = '';
+}
+
+function formatFileSize(bytes) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+</script>
+
+<script>
+// Scenarios SSE connection for real-time updates
+let scenarioEventSource = null;
+
+// WebSocket connection for live collaboration
+let scenarioWebSocket = null;
+
+function connectScenarioSSE() {
+    if (scenarioEventSource) {
+        scenarioEventSource.close();
+    }
+    
+    scenarioEventSource = new EventSource('/events?event_type=scenarios');
+    
+    scenarioEventSource.onopen = function(event) {
+        console.log('SSE Scenarios connection opened');
+        document.getElementById('scenario-status').innerHTML = '🟢 Live Updates';
+    };
+    
+    scenarioEventSource.onmessage = function(event) {
+        try {
+            const data = JSON.parse(event.data);
+            handleScenarioUpdate(data);
+        } catch (e) {
+            console.error('Error parsing scenario SSE data:', e);
+        }
+    };
+    
+    scenarioEventSource.onerror = function(event) {
+        console.log('SSE Scenarios connection error');
+        document.getElementById('scenario-status').innerHTML = '🔴 Disconnected';
+        
+        // Attempt to reconnect after delay
+        setTimeout(() => {
+            console.log('Reconnecting scenarios SSE...');
+            connectScenarioSSE();
+        }, 3000);
+    };
+}
+
+function handleScenarioUpdate(data) {
+    if (data.type === 'connected') {
+        console.log('Connected to scenario updates');
+        return;
+    }
+    
+    if (data.data && data.data.action) {
+        const action = data.data.action;
+        const scenario = data.data.scenario;
+        const user = data.data.user;
+        
+        // Show notification for scenario changes
+        let message = '';
+        switch (action) {
+            case 'created':
+                message = `New scenario "${scenario.name}" created by ${user}`;
+                break;
+            case 'deleted':
+                message = `Scenario "${scenario.name}" deleted by ${user}`;
+                break;
+            case 'status_changed':
+                message = `Scenario "${scenario.name}" ${scenario.status} by ${user}`;
+                break;
+            case 'imported':
+                message = `Scenario "${scenario.name}" imported by ${user}`;
+                break;
+        }
+        
+        if (message) {
+            showScenarioNotification(message);
+            
+            // Refresh the scenario list
+            refreshScenarioList();
+        }
+    }
+}
+
+function showScenarioNotification(message) {
+    // Create notification element
+    const notification = document.createElement('div');
+    notification.className = 'scenario-notification';
+    notification.innerHTML = `
+        <span class="notification-icon">📋</span>
+        <span class="notification-message">${message}</span>
+    `;
+    
+    // Add to page
+    const container = document.querySelector('.container');
+    container.insertBefore(notification, container.firstChild);
+    
+    // Auto-remove after 4 seconds
+    setTimeout(() => {
+        if (notification.parentElement) {
+            notification.remove();
+        }
+    }, 4000);
+}
+
+function refreshScenarioList() {
+    // Use HTMX to refresh the scenario list
+    fetch('/scenarios')
+        .then(response => response.text())
+        .then(html => {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(html, 'text/html');
+            const newList = doc.querySelector('#scenario-list');
+            if (newList) {
+                document.getElementById('scenario-list').innerHTML = newList.innerHTML;
+            }
+        })
+        .catch(error => console.error('Error refreshing scenario list:', error));
+}
+
+function connectScenarioWebSocket() {
+    if (scenarioWebSocket) {
+        scenarioWebSocket.close();
+    }
+    
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws/scenarios`;
+    
+    scenarioWebSocket = new WebSocket(wsUrl);
+    
+    scenarioWebSocket.onopen = function(event) {
+        console.log('WebSocket Scenarios connection opened');
+        
+        // Send ping to test connection
+        scenarioWebSocket.send(JSON.stringify({type: 'ping'}));
+    };
+    
+    scenarioWebSocket.onmessage = function(event) {
+        try {
+            const data = JSON.parse(event.data);
+            handleScenarioWebSocketMessage(data);
+        } catch (e) {
+            console.error('Error parsing scenario WebSocket data:', e);
+        }
+    };
+    
+    scenarioWebSocket.onerror = function(error) {
+        console.log('WebSocket Scenarios connection error:', error);
+    };
+    
+    scenarioWebSocket.onclose = function(event) {
+        console.log('WebSocket Scenarios connection closed');
+        
+        // Attempt to reconnect
+        setTimeout(() => {
+            console.log('WebSocket scenarios reconnecting...');
+            connectScenarioWebSocket();
+        }, 3000);
+    };
+}
+
+function handleScenarioWebSocketMessage(data) {
+    switch (data.type) {
+        case 'pong':
+            console.log('WebSocket scenarios ping successful');
+            break;
+            
+        case 'room_status':
+            console.log('Users in scenarios room:', data.users_online);
+            updateOnlineUsers(data.users_online);
+            break;
+            
+        case 'user_joined':
+            showScenarioNotification(`${data.user} joined scenario collaboration`);
+            updateOnlineUsers(data.users_online);
+            break;
+            
+        case 'user_left':
+            showScenarioNotification(`${data.user} left scenario collaboration`);
+            updateOnlineUsers(data.users_online);
+            break;
+            
+        case 'scenario_created':
+            showScenarioNotification(`New scenario "${data.scenario.name}" created by ${data.user}`);
+            refreshScenarioList();
+            break;
+            
+        case 'scenario_deleted':
+            showScenarioNotification(`Scenario "${data.scenario_name}" deleted by ${data.user}`);
+            refreshScenarioList();
+            break;
+            
+        case 'scenario_updated':
+            showScenarioNotification(`Scenario "${data.scenario_name}" updated by ${data.user}`);
+            refreshScenarioList();
+            break;
+            
+        case 'scenario_update':
+            // Real-time scenario editing updates
+            console.log('Scenario update from:', data.user);
+            break;
+            
+        case 'user_activity':
+            // Show user activity (cursor movements, selections, etc.)
+            console.log('User activity from:', data.user, data.activity);
+            break;
+            
+        case 'chat_message':
+            // Handle chat messages if implemented
+            console.log('Chat message from:', data.user, data.message);
+            break;
+            
+        default:
+            console.log('Unknown scenario WebSocket message type:', data.type);
+    }
+}
+
+function updateOnlineUsers(users) {
+    // Update online user indicator in the header
+    const statusElement = document.getElementById('scenario-status');
+    if (users.length > 1) {
+        statusElement.innerHTML = `🟢 Live (${users.length} online)`;
+    } else {
+        statusElement.innerHTML = '🟢 Live Updates';
+    }
+}
+
+// Start SSE and WebSocket connections when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    connectScenarioSSE();
+    connectScenarioWebSocket();
+});
+
+// Close connections when page unloads
+window.addEventListener('beforeunload', function() {
+    if (scenarioEventSource) {
+        scenarioEventSource.close();
+    }
+    if (scenarioWebSocket) {
+        scenarioWebSocket.close();
+    }
+});
+</script>
+
+{% endif %}
+{% endblock %}

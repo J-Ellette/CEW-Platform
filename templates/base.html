@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}CEW Platform{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="/static/js/htmx.min.js"></script>
+    <script src="/static/js/vis-network.min.js"></script>
+</head>
+<body>
+    {% if user %}
+    <nav class="navbar">
+        <div class="nav-brand">
+            <span class="logo">⚡</span> CEW Training Platform
+        </div>
+        <div class="nav-links">
+            <a href="/dashboard" class="{% if request.url.path == '/dashboard' %}active{% endif %}">Dashboard</a>
+            <a href="/scenarios" class="{% if request.url.path == '/scenarios' %}active{% endif %}">Scenarios</a>
+            {% if user.role == 'admin' %}
+            <a href="/users" class="{% if request.url.path == '/users' %}active{% endif %}">Users</a>
+            {% endif %}
+        </div>
+        <div class="nav-user">
+            <span class="user-info">{{ user.username }} <span class="badge {{ user.role }}">{{ user.role }}</span></span>
+            <a href="/logout" class="btn btn-sm">Logout</a>
+        </div>
+    </nav>
+    {% endif %}
+    
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+    
+    <footer class="footer">
+        <p>CEW Training Platform v1.0 | For Training Purposes Only</p>
+    </footer>
+</body>
+</html>
